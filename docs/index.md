@@ -92,9 +92,9 @@ flowchart LR
 - Something else: open an [issue](https://github.com/GeiserX/genieacs-mcp/issues) with the server's log lines. A security problem goes through the [security policy](https://github.com/GeiserX/genieacs-mcp/blob/main/SECURITY.md), never a public issue.
 - Building, testing with MCP Inspector and sending a fix: [Development](development.md). The GenieACS family, other MCP servers and where this one is listed: [Related projects](related.md).
 
-## Support this project
+## Useful tools & discounts
 
-genieacs-mcp is free. Hosting and hardware discounts, CashPilot and the direct ways to back the work are on [Support this project](support.md).
+Mini PCs to run GenieACS at home, a VPS to run it with this MCP server, and other tools from the same author: see [Tools & Discounts](tools.md).
 
 ## License
 
