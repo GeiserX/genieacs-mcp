@@ -96,11 +96,13 @@ Listed in the [official MCP Registry](https://registry.modelcontextprotocol.io) 
 
 ## Support this project
 
-**Disclosure.** The referrals hub, the support page and [CashPilot](https://github.com/GeiserX/CashPilot) include affiliate and referral links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+Some links below are referral links — using them supports this project at no extra cost to you.
 
-- Hosting and hardware offers for running genieacs-mcp are on the [support page](https://geiserx.github.io/genieacs-mcp/support/), and every GeiserX offer is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
+- Hosting offers that fit genieacs-mcp are on the [support page](https://geiserx.github.io/genieacs-mcp/support/).
+- More offers: [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 - [CashPilot](https://github.com/GeiserX/CashPilot) runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware.
-- A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+
+A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## License
 
