@@ -92,6 +92,10 @@ flowchart LR
 - Something else: open an [issue](https://github.com/GeiserX/genieacs-mcp/issues) with the server's log lines. A security problem goes through the [security policy](https://github.com/GeiserX/genieacs-mcp/blob/main/SECURITY.md), never a public issue.
 - Building, testing with MCP Inspector and sending a fix: [Development](development.md). The GenieACS family, other MCP servers and where this one is listed: [Related projects](related.md).
 
+## Support this project
+
+genieacs-mcp is free. Hosting and hardware discounts, CashPilot and the direct ways to back the work are on [Support this project](support.md).
+
 ## License
 
 genieacs-mcp is released under the [GPL-3.0-or-later](https://github.com/GeiserX/genieacs-mcp/blob/main/LICENSE) license. It is built on [mcp-go](https://github.com/mark3labs/mcp-go).
