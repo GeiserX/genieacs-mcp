@@ -32,7 +32,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w \
 # ───────────────────────────────────────────────
 # Stage 2 – tiny runtime image
 # ───────────────────────────────────────────────
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # The base image can lag the CA bundle; take the current one, which drops
 # the compromised eMudhra (emSign) intermediates.
 RUN apk upgrade --no-cache ca-certificates-bundle
