@@ -4,8 +4,9 @@ go 1.25.5
 
 // go1.27.3+ rejects certificates from the eight compromised eMudhra (emSign)
 // intermediates; go1.27.4 also fixes GO-2026-6859 (net/http MaxBytesReader race).
+// go1.27.5 fixes GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
 // setup-go builds CI and the release binaries with this version.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/joho/godotenv v1.5.1
