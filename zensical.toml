@@ -4,7 +4,7 @@
 [project]
 site_name = "genieacs-mcp"
 site_url = "https://geiserx.github.io/genieacs-mcp/"
-site_description = "Let Claude, Cursor or any MCP client read and manage your GenieACS TR-069 devices. 7 resources and 12 tools, one Go binary."
+site_description = "Let Claude, Cursor or any MCP client read and manage your GenieACS TR-069 devices. 9 resources and 15 tools, one Go binary."
 repo_url = "https://github.com/GeiserX/genieacs-mcp"
 repo_name = "GeiserX/genieacs-mcp"
 edit_uri = "edit/main/docs/"
@@ -27,6 +27,8 @@ nav = [
   { Development = [
       { Development = "development.md" },
       { "Related projects" = "related.md" },
+      { "User journeys" = "user-journeys.md" },
+      { "Tidy report" = "tidy-report.md" },
     ] },
   { "Tools & Discounts" = "tools.md" },
 ]

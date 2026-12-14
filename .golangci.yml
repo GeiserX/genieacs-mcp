@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # G304: the audit log and TLS files are paths the operator sets on purpose.
+        - G304
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Tests write to httptest recorders and build fixtures; unchecked writes there are noise.
+      - path: _test\.go
+        linters: [errcheck, gosec, noctx, bodyclose]
+
+formatters:
+  enable:
+    - gofmt

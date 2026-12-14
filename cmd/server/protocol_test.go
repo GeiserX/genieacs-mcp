@@ -207,8 +207,8 @@ func TestProtocol_Stdio_LegacyEra(t *testing.T) {
 	notify(rpc(0, "notifications/initialized", nil))
 
 	list := resultOf(t, send(rpc(2, "tools/list", nil), 2))
-	if names := toolNames(t, list); len(names) != 12 {
-		t.Errorf("legacy tools/list returned %d tools (%v), want 12", len(names), names)
+	if names := toolNames(t, list); len(names) != 15 {
+		t.Errorf("legacy tools/list returned %d tools (%v), want 15", len(names), names)
 	}
 	// Legacy results stay in the old shape: no 2026-07-28 fields.
 	if _, ok := list["resultType"]; ok {
@@ -227,7 +227,7 @@ func httpTestServer(t *testing.T, env httpEnv) *httptest.Server {
 	}
 	ts := httptest.NewUnstartedServer(nil)
 	env.addr = ts.Listener.Addr().String()
-	_, srv, err := newHTTPServer(newStreamableHandler(s), env)
+	_, srv, err := newHTTPServer(newStreamableHandler(s), env, okReady)
 	if err != nil {
 		t.Fatalf("newHTTPServer: %v", err)
 	}
@@ -298,8 +298,8 @@ func TestProtocol_HTTP_BothEras(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("legacy tools/list over HTTP got %d: %v", code, legacyList)
 	}
-	if n := len(toolNames(t, resultOf(t, legacyList))); n != 12 {
-		t.Errorf("legacy tools/list over HTTP returned %d tools, want 12", n)
+	if n := len(toolNames(t, resultOf(t, legacyList))); n != 15 {
+		t.Errorf("legacy tools/list over HTTP returned %d tools, want 15", n)
 	}
 }
 

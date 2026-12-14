@@ -1,5 +1,7 @@
 # Agent Instructions
 
+The project map, the checks CI runs and the rules for this repo are in `CLAUDE.md`. Read it first.
+
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database

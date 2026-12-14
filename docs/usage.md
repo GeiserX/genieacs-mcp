@@ -1,7 +1,7 @@
 # Usage
 
 Once the server is in your client (see [Configuration](configuration.md#client-configuration)), you talk
-to your devices through the client. This page is what the client sees: 7 resources it can read and 12
+to your devices through the client. This page is what the client sees: 9 resources it can read and 15
 tools it can call, and which of them change something.
 
 ## Example prompts
@@ -13,7 +13,7 @@ tools it can call, and which of them change something.
 - "Reboot 202BC1-BM632w-000002 and tell me when it is back" (`reboot_device`, then `refresh_parameter` for
   the uptime)
 
-![MCP Inspector, Tools tab: the genieacs-mcp tool list (ten of the twelve fit the view), search_devices selected with its description and its query and limit fields](images/screenshots/tools.png)
+![MCP Inspector, Tools tab: the genieacs-mcp tool list as of 0.4 (ten of its twelve tools fit the view), search_devices selected with its description and its query and limit fields](images/screenshots/tools.png)
 
 ## Resources (read-only)
 
@@ -26,12 +26,14 @@ tools it can call, and which of them change something.
 | `genieacs://file/{name}` | The metadata of a file stored on the ACS (a firmware image, a config file). |
 | `genieacs://presets/list` | Every preset on the ACS. |
 | `genieacs://provisions/list` | Every provision script on the ACS. |
+| `genieacs://files/list` | The metadata of every file stored on the ACS: firmware images, config files. Its `_id` is the `file_id` that `download_firmware` takes. |
+| `genieacs://virtual_parameters/list` | Every virtual parameter script on the ACS. Devices show each one as `VirtualParameters.<name>`. |
 
 ![MCP Inspector, Resources tab: the three list resources and four resource templates of genieacs-mcp, with genieacs://devices/list read and six simulated device ids in the preview](images/screenshots/resources.png)
 
 ## Tools
 
-Two tools only read. The other ten queue a task on a device (the ACS sends a connection request at once,
+Two tools only read. The other thirteen queue a task on a device (the ACS sends a connection request at once,
 so a reachable device runs it within seconds), wake a device, or change the ACS. Each tool's annotations
 say which. The two readers carry `readOnlyHint`. The rest say whether they are destructive and whether
 running them twice is the same as once, so your client can ask before the ones that act.
@@ -45,13 +47,20 @@ running them twice is the same as once, so your client can ask before the ones t
 | `refresh_parameter` | `device_id`, `parameter` | Asks the device to report one parameter's current value; read it afterwards from `genieacs://device/{id}`. | acts |
 | `set_parameter` | `device_id`, `parameter_values` (JSON array of `[path, value]` or `[path, value, xsdType]` tuples; example below the table) | Writes parameter values on the device; the type is inferred when omitted. | acts |
 | `reboot_device` | `device_id` | Reboots the device. No confirmation that it came back; check uptime afterwards. | acts |
+| `factory_reset` | `device_id` | Resets the device to factory defaults: it loses its Wi-Fi, PPPoE and other settings until GenieACS provisions it again. | acts |
 | `download_firmware` | `device_id`, `file_id`, `filename` (optional) | Tells the device to download and apply a file stored on the ACS. | acts |
 | `connection_request` | `device_id` | Wakes the device so it contacts the ACS now. Fails with 504 when the device is unreachable (NAT, offline). | acts |
 | `tag_device` | `device_id`, `tag`, `action` (`add` or `remove`) | Adds or removes a tag; presets match on tags. | acts |
 | `manage_preset` | `action` (`put` or `delete`), `name`, `body` (JSON, for `put`) | Creates, replaces or deletes a preset on the ACS. | acts |
 | `manage_provision` | `action` (`put` or `delete`), `name`, `script` (for `put`) | Creates, replaces or deletes a provision script on the ACS. | acts |
+| `manage_virtual_parameter` | `action` (`put` or `delete`), `name`, `script` (for `put`) | Creates, replaces or deletes a virtual parameter script on the ACS. | acts |
 | `delete_task` | `task_id` | Removes a queued task. | acts |
 | `retry_task` | `task_id` | Re-queues a failed task. | acts |
+| `delete_fault` | `fault_id` (`<device id>:<channel>`) | Clears a fault record, so the tasks and provisions of its channel run again at the next inform. | acts |
+
+A delete, a retry or a fault clear of something that does not exist fails with `ACS error 404` and names what
+was missing. GenieACS itself answers 200 to a delete of a missing preset, provision, virtual parameter or
+fault. It never answers a retry of an unknown task. So the server looks the item up first.
 
 A `parameter_values` example for `set_parameter`, renaming the WiFi network:
 
@@ -65,9 +74,9 @@ A `parameter_values` example for `set_parameter`, renaming the WiFi network:
 ]
 ```
 
-The two readers (`search_devices`, `get_parameter`) and the four task tools below answer with structured
-content as well as text, and declare their output schema; the other six tools answer with text. The tools that
-queue a task (`refresh_parameter`, `set_parameter`, `reboot_device`, `download_firmware`) return `status`:
+The two readers (`search_devices`, `get_parameter`) and the five task tools below answer with structured
+content as well as text, and declare their output schema; the other eight tools answer with text. The tools that
+queue a task (`refresh_parameter`, `set_parameter`, `reboot_device`, `factory_reset`, `download_firmware`) return `status`:
 `done` when the device ran the task during the call (the NBI answered 200), `queued` when it was not
 reachable in time and the task waits for its next inform (202). A queued task is listed under
 `genieacs://tasks/{id}` until it runs.

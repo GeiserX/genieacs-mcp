@@ -6,6 +6,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,15 +36,55 @@ const maxErrorBody = 512
 // configured maximum.
 var ErrResponseTooLarge = errors.New("GenieACS answered with more data than ACS_MAX_RESPONSE_BYTES allows; narrow the query, request fewer fields with a projection, or lower the limit")
 
+// ErrReadOnly is returned, without contacting GenieACS, for any request that
+// would change a device or the ACS while the client is read-only.
+var ErrReadOnly = errors.New("refused: the server runs in read-only mode (GENIEACS_READ_ONLY), so nothing that changes a device or the ACS is sent to GenieACS")
+
+// StatusError is an NBI answer with an HTTP status of 400 or above. Body holds
+// at most the first 512 bytes GenieACS sent. Detail, when set, is what the
+// client itself found, such as a lookup that matched nothing.
+type StatusError struct {
+	Code   int
+	Body   string
+	Detail string
+}
+
+// Error names the status, says what it usually means and what to do, and
+// ends with what GenieACS said.
+func (e *StatusError) Error() string {
+	msg := fmt.Sprintf("ACS error %d", e.Code)
+	switch {
+	case e.Detail != "":
+		msg += ": " + e.Detail
+	case e.Code == http.StatusUnauthorized:
+		msg += ": GenieACS refused the credentials; check ACS_USER and ACS_PASS"
+	case e.Code == http.StatusForbidden:
+		msg += ": the NBI user may not do this; check its permissions on GenieACS"
+	case e.Code == http.StatusNotFound:
+		msg += ": GenieACS has no such item; check the id or name, and copy device ids from genieacs://devices/list"
+	case e.Code == http.StatusGatewayTimeout:
+		msg += ": the device did not answer the connection request; it may be offline or behind NAT, and runs queued tasks at its next inform"
+	case e.Code == http.StatusServiceUnavailable:
+		msg += ": GenieACS is busy, often because the device is in a session right now; try again in a few seconds"
+	case e.Code >= 500:
+		msg += ": GenieACS failed to handle the request; try again, and check the GenieACS logs if it persists"
+	}
+	if e.Body != "" {
+		msg += ". GenieACS said: " + e.Body
+	}
+	return msg
+}
+
 // ACSClient holds the NBI base URL, optional basic-auth credentials and an HTTP
 // client. Every method returns the raw response body; an HTTP status of 400 or
-// above is returned as an error carrying the start of that body.
+// above is returned as a *StatusError carrying the start of that body.
 type ACSClient struct {
-	base    *url.URL
-	hc      *http.Client
-	user    string
-	pass    string
-	maxBody int64
+	base     *url.URL
+	hc       *http.Client
+	user     string
+	pass     string
+	maxBody  int64
+	readOnly bool
 }
 
 // NewACS returns a client for the GenieACS NBI at base, such as
@@ -77,6 +118,29 @@ func (c *ACSClient) SetTimeout(d time.Duration) {
 	if d > 0 {
 		c.hc.Timeout = d
 	}
+}
+
+// SetReadOnly makes the client refuse, with ErrReadOnly and without any
+// network traffic, every request other than GET. It is the last line of the
+// read-only mode: even a tool registered by mistake cannot change anything.
+func (c *ACSClient) SetReadOnly(readOnly bool) {
+	c.readOnly = readOnly
+}
+
+// ReadOnly reports whether the client refuses requests that change anything.
+func (c *ACSClient) ReadOnly() bool {
+	return c.readOnly
+}
+
+// SetTLSConfig sets the TLS settings for an https:// NBI, such as a private CA
+// or a client certificate for mutual TLS. A nil config keeps Go's defaults.
+func (c *ACSClient) SetTLSConfig(cfg *tls.Config) {
+	if cfg == nil {
+		return
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = cfg
+	c.hc.Transport = t
 }
 
 // jsonQueryVal safely builds a JSON query object {"key":"value"} with proper escaping.
@@ -119,10 +183,36 @@ type response struct {
 	body   []byte
 }
 
-func (c *ACSClient) send(ctx context.Context, method, endpoint string, body io.Reader, contentType string) (response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+// retryDelay is how long a GET waits before its one retry.
+var retryDelay = 250 * time.Millisecond
+
+// send makes one NBI request. A GET that fails to connect, or gets 502 or
+// 503, is tried once more: reading twice is harmless, and it rides out a
+// GenieACS restart or a proxy hiccup. Nothing that changes state is retried.
+func (c *ACSClient) send(ctx context.Context, method, endpoint string, body []byte, contentType string) (response, error) {
+	if c.readOnly && method != http.MethodGet {
+		return response{}, ErrReadOnly
+	}
+	r, retry, err := c.sendOnce(ctx, method, endpoint, body, contentType)
+	if retry && method == http.MethodGet {
+		select {
+		case <-ctx.Done():
+		case <-time.After(retryDelay):
+			r, _, err = c.sendOnce(ctx, method, endpoint, body, contentType)
+		}
+	}
+	return r, err
+}
+
+// sendOnce makes one attempt. The bool says whether a GET may be tried again.
+func (c *ACSClient) sendOnce(ctx context.Context, method, endpoint string, body []byte, contentType string) (response, bool, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, rd)
 	if err != nil {
-		return response{}, fmt.Errorf("building the GenieACS request failed: %w", err)
+		return response{}, false, fmt.Errorf("building the GenieACS request failed: %w", err)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -132,21 +222,24 @@ func (c *ACSClient) send(ctx context.Context, method, endpoint string, body io.R
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return response{}, c.transportError(err)
+		var opErr *net.OpError
+		dial := errors.As(err, &opErr) && opErr.Op == "dial"
+		return response{}, dial && ctx.Err() == nil, c.transportError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return response{}, fmt.Errorf("ACS error %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		retry := resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable
+		return response{}, retry, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody+1))
 	if err != nil {
-		return response{}, c.transportError(err)
+		return response{}, false, c.transportError(err)
 	}
 	if int64(len(b)) > c.maxBody {
-		return response{}, ErrResponseTooLarge
+		return response{}, false, ErrResponseTooLarge
 	}
-	return response{status: resp.StatusCode, body: b}, nil
+	return response{status: resp.StatusCode, body: b}, false, nil
 }
 
 // transportError turns a network failure into a message for the model that
@@ -237,7 +330,7 @@ func (c *ACSClient) postTask(ctx context.Context, deviceID string, body any) (Ta
 	// tries to do the action right away if the CPE is reachable.
 	q := url.Values{"timeout": []string{"3000"}, "connection_request": []string{""}}
 	endpoint := c.buildURL(escPath("devices", deviceID, "tasks"), q)
-	r, err := c.send(ctx, http.MethodPost, endpoint, bytes.NewReader(b), "application/json")
+	r, err := c.send(ctx, http.MethodPost, endpoint, b, "application/json")
 	return TaskResult{Status: r.status, Body: r.body}, err
 }
 
@@ -282,7 +375,7 @@ func (c *ACSClient) SetParameterValues(ctx context.Context, deviceID string, par
 
 // put sends a PUT request with the given body and content type.
 func (c *ACSClient) put(ctx context.Context, escapedPath string, body []byte, contentType string) ([]byte, error) {
-	r, err := c.send(ctx, http.MethodPut, c.buildURL(escapedPath, nil), bytes.NewReader(body), contentType)
+	r, err := c.send(ctx, http.MethodPut, c.buildURL(escapedPath, nil), body, contentType)
 	return r.body, err
 }
 
@@ -318,8 +411,12 @@ func (c *ACSClient) PutPreset(ctx context.Context, name string, body []byte) ([]
 	return c.put(ctx, escPath("presets", name), body, "application/json")
 }
 
-// DeletePreset removes a preset by name.
+// DeletePreset removes a preset by name. A preset that does not exist is a
+// *StatusError with code 404.
 func (c *ACSClient) DeletePreset(ctx context.Context, name string) ([]byte, error) {
+	if err := c.mustExist(ctx, "presets", name, "preset"); err != nil {
+		return nil, err
+	}
 	return c.deleteReq(ctx, escPath("presets", name))
 }
 
@@ -333,8 +430,12 @@ func (c *ACSClient) PutProvision(ctx context.Context, name, script string) ([]by
 	return c.put(ctx, escPath("provisions", name), []byte(script), "application/javascript")
 }
 
-// DeleteProvision removes a provision script by name.
+// DeleteProvision removes a provision script by name. A provision that does
+// not exist is a *StatusError with code 404.
 func (c *ACSClient) DeleteProvision(ctx context.Context, name string) ([]byte, error) {
+	if err := c.mustExist(ctx, "provisions", name, "provision"); err != nil {
+		return nil, err
+	}
 	return c.deleteReq(ctx, escPath("provisions", name))
 }
 
@@ -396,7 +497,84 @@ func (c *ACSClient) DeleteTask(ctx context.Context, taskID string) ([]byte, erro
 	return c.deleteReq(ctx, escPath("tasks", taskID))
 }
 
-// RetryTask retries a faulted task.
+// RetryTask retries a faulted task. A task that does not exist is a
+// *StatusError with code 404: GenieACS never answers a retry of an unknown
+// task, so the client checks first instead of waiting out the timeout.
 func (c *ACSClient) RetryTask(ctx context.Context, taskID string) ([]byte, error) {
+	if err := c.mustExist(ctx, "tasks", taskID, "task"); err != nil {
+		return nil, err
+	}
 	return c.post(ctx, escPath("tasks", taskID, "retry"), nil)
+}
+
+// mustExist returns a 404 *StatusError when collection has no document with
+// _id equal to id. GenieACS answers 200 to a DELETE of a preset, provision,
+// virtual parameter or fault that does not exist, so without this check a
+// tool would report a deletion that never happened. In read-only mode it
+// refuses at once, so a refused write sends nothing at all.
+func (c *ACSClient) mustExist(ctx context.Context, collection, id, kind string) error {
+	if c.readOnly {
+		return ErrReadOnly
+	}
+	q := url.Values{}
+	q.Add("query", jsonQueryVal("_id", id))
+	q.Add("projection", "_id")
+	body, err := c.get(ctx, "/"+collection, q)
+	if err != nil {
+		return err
+	}
+	var docs []json.RawMessage
+	if err := json.Unmarshal(body, &docs); err != nil {
+		return fmt.Errorf("GenieACS answered the %s lookup with something other than a list", kind)
+	}
+	if len(docs) == 0 {
+		return &StatusError{Code: http.StatusNotFound, Detail: fmt.Sprintf("GenieACS has no %s with id %q; copy the id from the matching genieacs:// resource", kind, id)}
+	}
+	return nil
+}
+
+// FactoryReset queues a factoryReset task: the device wipes its configuration
+// and starts over from its defaults.
+func (c *ACSClient) FactoryReset(ctx context.Context, deviceID string) (TaskResult, error) {
+	return c.postTask(ctx, deviceID, map[string]any{"name": "factoryReset"})
+}
+
+// DeleteFault removes one fault record. Its id is "<device id>:<channel>", as
+// genieacs://faults/{id} lists it; deleting it lets the channel's tasks and
+// provisions run again.
+func (c *ACSClient) DeleteFault(ctx context.Context, faultID string) ([]byte, error) {
+	if err := c.mustExist(ctx, "faults", faultID, "fault"); err != nil {
+		return nil, err
+	}
+	return c.deleteReq(ctx, escPath("faults", faultID))
+}
+
+// ListFiles returns the metadata of every file stored on the ACS, as a JSON array.
+func (c *ACSClient) ListFiles(ctx context.Context) ([]byte, error) {
+	return c.get(ctx, "/files", nil)
+}
+
+// ListVirtualParameters returns every virtual parameter script as a JSON array.
+func (c *ACSClient) ListVirtualParameters(ctx context.Context) ([]byte, error) {
+	return c.get(ctx, "/virtual_parameters", nil)
+}
+
+// PutVirtualParameter creates or replaces a virtual parameter script.
+func (c *ACSClient) PutVirtualParameter(ctx context.Context, name, script string) ([]byte, error) {
+	return c.put(ctx, escPath("virtual_parameters", name), []byte(script), "application/javascript")
+}
+
+// DeleteVirtualParameter removes a virtual parameter script by name. One that
+// does not exist is a *StatusError with code 404.
+func (c *ACSClient) DeleteVirtualParameter(ctx context.Context, name string) ([]byte, error) {
+	if err := c.mustExist(ctx, "virtual_parameters", name, "virtual parameter"); err != nil {
+		return nil, err
+	}
+	return c.deleteReq(ctx, escPath("virtual_parameters", name))
+}
+
+// Ping checks that the NBI answers, with the smallest device query it takes.
+func (c *ACSClient) Ping(ctx context.Context) error {
+	_, err := c.get(ctx, "/devices", url.Values{"limit": {"1"}, "projection": {"_id"}})
+	return err
 }

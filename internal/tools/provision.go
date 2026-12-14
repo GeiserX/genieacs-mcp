@@ -37,7 +37,17 @@ func NewManageProvision(acs *client.ACSClient) (mcp.Tool, server.ToolHandlerFunc
 		),
 	)
 
-	handler := func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return tool, scriptHandler("Provision", acs.PutProvision, acs.DeleteProvision)
+}
+
+// scriptHandler serves a tool that puts or deletes a named GenieACS script,
+// a provision or a virtual parameter, with the arguments action, name and script.
+func scriptHandler(
+	label string,
+	put func(ctx context.Context, name, script string) ([]byte, error),
+	del func(ctx context.Context, name string) ([]byte, error),
+) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		action, err := req.RequireString("action")
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
@@ -53,20 +63,19 @@ func NewManageProvision(acs *client.ACSClient) (mcp.Tool, server.ToolHandlerFunc
 			if script == "" {
 				return mcp.NewToolResultError("script is required for action=\"put\""), nil
 			}
-			resp, err := acs.PutProvision(ctx, name, script)
+			resp, err := put(ctx, name, script)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(fmt.Sprintf("Provision %q saved. ACS response: %s", name, string(resp))), nil
+			return mcp.NewToolResultText(fmt.Sprintf("%s %q saved. ACS response: %s", label, name, string(resp))), nil
 		case "delete":
-			resp, err := acs.DeleteProvision(ctx, name)
+			resp, err := del(ctx, name)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(fmt.Sprintf("Provision %q deleted. ACS response: %s", name, string(resp))), nil
+			return mcp.NewToolResultText(fmt.Sprintf("%s %q deleted. ACS response: %s", label, name, string(resp))), nil
 		default:
 			return mcp.NewToolResultError(fmt.Sprintf("unknown action %q: use \"put\" or \"delete\"", action)), nil
 		}
 	}
-	return tool, handler
 }

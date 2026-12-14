@@ -21,13 +21,16 @@ func All() []Factory {
 		NewRefreshParameter,
 		NewSetParameter,
 		NewReboot,
+		NewFactoryReset,
 		NewDownloadFirmware,
 		NewConnectionRequest,
 		NewTagDevice,
 		NewManagePreset,
 		NewManageProvision,
+		NewManageVirtualParameter,
 		NewDeleteTask,
 		NewRetryTask,
+		NewDeleteFault,
 	}
 }
 

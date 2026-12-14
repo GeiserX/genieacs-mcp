@@ -18,12 +18,12 @@
     "source": "github",
     "id": "989073503"
   },
-  "version": "0.4.3",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "genieacs-mcp",
-      "version": "0.4.3",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },
@@ -88,12 +88,49 @@
           "format": "number",
           "default": "4194304",
           "isSecret": false
+        },
+        {
+          "name": "ACS_CA_FILE",
+          "description": "PEM file of extra CAs to trust for an https:// NBI",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        },
+        {
+          "name": "ACS_CLIENT_CERT",
+          "description": "PEM client certificate for mutual TLS to the NBI (set with ACS_CLIENT_KEY)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        },
+        {
+          "name": "ACS_CLIENT_KEY",
+          "description": "PEM private key for mutual TLS to the NBI (set with ACS_CLIENT_CERT)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": true
+        },
+        {
+          "name": "GENIEACS_AUDIT_LOG",
+          "description": "Where the JSON audit log of tool calls goes: stderr, a file path, or off",
+          "isRequired": false,
+          "format": "string",
+          "default": "stderr",
+          "isSecret": false
+        },
+        {
+          "name": "GENIEACS_AUDIT_READS",
+          "description": "Set to true to also audit the tools that only read",
+          "isRequired": false,
+          "format": "boolean",
+          "default": "false",
+          "isSecret": false
         }
       ]
     },
     {
       "registryType": "oci",
-      "identifier": "drumsergio/genieacs-mcp:v0.4.3",
+      "identifier": "drumsergio/genieacs-mcp:v0.5.0",
       "transport": {
         "type": "stdio"
       },
@@ -157,6 +194,43 @@
           "isRequired": false,
           "format": "number",
           "default": "4194304",
+          "isSecret": false
+        },
+        {
+          "name": "ACS_CA_FILE",
+          "description": "PEM file of extra CAs to trust for an https:// NBI",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        },
+        {
+          "name": "ACS_CLIENT_CERT",
+          "description": "PEM client certificate for mutual TLS to the NBI (set with ACS_CLIENT_KEY)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        },
+        {
+          "name": "ACS_CLIENT_KEY",
+          "description": "PEM private key for mutual TLS to the NBI (set with ACS_CLIENT_CERT)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": true
+        },
+        {
+          "name": "GENIEACS_AUDIT_LOG",
+          "description": "Where the JSON audit log of tool calls goes: stderr, a file path, or off",
+          "isRequired": false,
+          "format": "string",
+          "default": "stderr",
+          "isSecret": false
+        },
+        {
+          "name": "GENIEACS_AUDIT_READS",
+          "description": "Set to true to also audit the tools that only read",
+          "isRequired": false,
+          "format": "boolean",
+          "default": "false",
           "isSecret": false
         }
       ]

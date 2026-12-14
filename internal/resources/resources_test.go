@@ -544,3 +544,37 @@ func TestProvisionsHandler_returns_correct_URI(t *testing.T) {
 		t.Errorf("expected URI genieacs://provisions/list, got %s", trc.URI)
 	}
 }
+
+// ---------- files/list and virtual_parameters/list ----------
+
+func TestListResources_read_their_NBI_collection(t *testing.T) {
+	for _, tc := range []struct {
+		uri, path string
+		register  func(*server.MCPServer, *client.ACSClient)
+	}{
+		{"genieacs://files/list", "/files", RegisterFilesList},
+		{"genieacs://virtual_parameters/list", "/virtual_parameters", RegisterVirtualParameters},
+	} {
+		acs, cleanup := newTestACS(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != tc.path {
+				t.Errorf("%s: got %s %s, want GET %s", tc.uri, r.Method, r.URL.Path, tc.path)
+			}
+			w.Write([]byte(`[{"_id":"item-1"}]`))
+		})
+		s := newMCPServer()
+		tc.register(s, acs)
+		text, isErr := readResource(t, s, tc.uri)
+		if isErr || text != `[{"_id":"item-1"}]` {
+			t.Errorf("%s: got %q (error %v)", tc.uri, text, isErr)
+		}
+		cleanup()
+
+		acs, cleanup = newTestACS(t, errHandler(500, "db error"))
+		s = newMCPServer()
+		tc.register(s, acs)
+		if _, isErr := readResource(t, s, tc.uri); !isErr {
+			t.Errorf("%s: a 500 from GenieACS is not an error", tc.uri)
+		}
+		cleanup()
+	}
+}

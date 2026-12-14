@@ -5,36 +5,24 @@
 
 ---
 
-## v0.4.0 - File Management & Monitoring
+## Next - Files & Monitoring
 
 - [ ] **`upload_file` tool** - Upload firmware/config files to GenieACS (PUT /files with binary body and metadata headers)
 - [ ] **`delete_file` tool** - Remove files from GenieACS storage (DELETE /files/{name})
-- [ ] **`genieacs://files/list` resource** - List all files stored in GenieACS with metadata
-- [ ] **`genieacs://config` resource** - Read GenieACS server configuration
 - [ ] **`genieacs://device/{id}/summary` resource** - Return only key fields (manufacturer, model, firmware, IP, last inform) without the full device document
-
-## v0.5.0 - Observability & Advanced
-
-- [ ] **Health check endpoint** - `/health` endpoint reporting ACS connectivity status
-- [ ] **Structured logging** - JSON-formatted logs with request tracing
 - [ ] **Prometheus metrics** - Expose request counts, latencies, and error rates at `/metrics`
-- [ ] **Pagination support** - Add cursor/offset pagination for device lists and task queries
-- [ ] **Virtual parameter support** - Read and manage GenieACS virtual parameters (PUT/DELETE /virtual_parameters/{name})
+- [ ] **Task and fault paging** - Page `genieacs://tasks/{id}` and `genieacs://faults/{id}` for devices with long histories
+- [ ] **Object tasks** - `addObject` / `deleteObject` (port forwards, extra SSIDs)
 
 ## Ongoing - Quality & DX
 
-- [ ] **Integration tests** - Test tool and resource handlers against a mock ACS server
-- [ ] **Resource handler tests** - Unit tests for all seven resource handlers (currently untested)
-- [ ] **Tool handler tests** - Unit tests for the tool handlers not yet covered
-- [ ] **golangci-lint in CI** - Add linter beyond the current `go vet` / `go test`
 - [ ] **Docker Compose dev environment** - Spin up GenieACS + simulator + MCP server for local development
 
 ## Ideas / Backlog
 
 - [ ] **Device diff tool** - Compare parameter trees between two devices
 - [ ] **Bulk reboot tool** - Reboot multiple devices matching a filter in a single call
-- [ ] **Audit log resource** - Expose who changed what and when via MCP
-- [ ] **mTLS support** - Client certificate auth for the NBI connection
+- [ ] **Audit log resource** - Expose the audit log itself to the client via MCP
 - [ ] **Multi-ACS support** - Connect to multiple GenieACS instances from a single MCP server
 - [ ] **SSE transport** - Server-Sent Events transport as an alternative to stdio and HTTP
 - [ ] **OpenTelemetry tracing** - Distributed tracing across MCP client -> MCP server -> ACS
@@ -63,3 +51,10 @@
 - [x] Configurable NBI timeout (`ACS_TIMEOUT`) and response cap (`ACS_MAX_RESPONSE_BYTES`)
 - [x] Read-only mode (`GENIEACS_READ_ONLY`) and tool allowlist (`GENIEACS_TOOLS`)
 - [x] Accurate tool annotations, structured tool results with output schemas, `search_devices` paging and projection
+- [x] JSON audit log of acting and refused tool calls, with secrets redacted (`GENIEACS_AUDIT_LOG`, `GENIEACS_AUDIT_READS`)
+- [x] Read-only mode enforced in the NBI client too, proven by a test that calls every tool
+- [x] `factory_reset`, `delete_fault`, `manage_virtual_parameter` tools; `genieacs://files/list` and `genieacs://virtual_parameters/list` resources
+- [x] Actionable NBI errors (401, 403, 404, 503, 504, 5xx), one GET retry, existence checks before deletes and retries
+- [x] Private CA and mutual TLS to the NBI (`ACS_CA_FILE`, `ACS_CLIENT_CERT`, `ACS_CLIENT_KEY`)
+- [x] `/healthz` and `/readyz` probes on the HTTP transport
+- [x] golangci-lint, a licence gate and a 90% coverage floor in CI; handler tests for every tool and resource

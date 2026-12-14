@@ -3,6 +3,10 @@
 package config
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -32,6 +36,61 @@ type ACSConfig struct {
 	MaxResponseBytes int64
 	// Timeout bounds one NBI request (ACS_TIMEOUT, in seconds); 0 keeps the client default.
 	Timeout time.Duration
+	// CAFile is a PEM bundle of extra CAs to trust for an https:// NBI (ACS_CA_FILE).
+	CAFile string
+	// ClientCertFile and ClientKeyFile are a PEM client certificate and key for
+	// mutual TLS to the NBI (ACS_CLIENT_CERT, ACS_CLIENT_KEY).
+	ClientCertFile string
+	ClientKeyFile  string
+}
+
+// Validate reports a setting the server cannot start with: an ACS_URL that is
+// not an http:// or https:// URL with a host, or only one half of a client
+// certificate pair.
+func (c ACSConfig) Validate() error {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return fmt.Errorf("ACS_URL %q is not a URL: %w", c.BaseURL, err)
+	}
+	if s := strings.ToLower(u.Scheme); (s != "http" && s != "https") || u.Hostname() == "" {
+		return fmt.Errorf("ACS_URL %q must be an http:// or https:// URL with a host, such as http://localhost:7557", c.BaseURL)
+	}
+	if (c.ClientCertFile == "") != (c.ClientKeyFile == "") {
+		return errors.New("ACS_CLIENT_CERT and ACS_CLIENT_KEY must be set together")
+	}
+	return nil
+}
+
+// TLSConfig builds the TLS settings for the NBI from ACS_CA_FILE,
+// ACS_CLIENT_CERT and ACS_CLIENT_KEY. It returns nil when none is set, so the
+// client keeps Go's defaults and the system trust store.
+func (c ACSConfig) TLSConfig() (*tls.Config, error) {
+	if c.CAFile == "" && c.ClientCertFile == "" {
+		return nil, nil
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if c.CAFile != "" {
+		pem, err := os.ReadFile(c.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("ACS_CA_FILE: %w", err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("ACS_CA_FILE %s holds no PEM certificate", c.CAFile)
+		}
+		cfg.RootCAs = pool
+	}
+	if c.ClientCertFile != "" {
+		cert, err := tls.LoadX509KeyPair(c.ClientCertFile, c.ClientKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("ACS_CLIENT_CERT and ACS_CLIENT_KEY: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{cert}
+	}
+	return cfg, nil
 }
 
 // LoadACSConfig builds an ACSConfig from ACS_URL (default "http://localhost:7557"),
@@ -62,6 +121,9 @@ func LoadACSConfig() ACSConfig {
 		DeviceLimit:      limit,
 		MaxResponseBytes: int64(positiveInt("ACS_MAX_RESPONSE_BYTES")),
 		Timeout:          time.Duration(positiveInt("ACS_TIMEOUT")) * time.Second,
+		CAFile:           strings.TrimSpace(Getenv("ACS_CA_FILE")),
+		ClientCertFile:   strings.TrimSpace(Getenv("ACS_CLIENT_CERT")),
+		ClientKeyFile:    strings.TrimSpace(Getenv("ACS_CLIENT_KEY")),
 	}
 }
 
@@ -106,16 +168,46 @@ type ToolPolicy struct {
 // LoadToolPolicy reads GENIEACS_READ_ONLY and GENIEACS_TOOLS.
 func LoadToolPolicy() ToolPolicy {
 	var p ToolPolicy
-	switch strings.ToLower(strings.TrimSpace(Getenv("GENIEACS_READ_ONLY"))) {
-	case "1", "true", "yes", "on":
-		p.ReadOnly = true
-	}
+	p.ReadOnly = isTrue(Getenv("GENIEACS_READ_ONLY"))
 	for _, name := range strings.Split(Getenv("GENIEACS_TOOLS"), ",") {
 		if name = strings.TrimSpace(name); name != "" {
 			p.Allow = append(p.Allow, name)
 		}
 	}
 	return p
+}
+
+// isTrue reads a boolean setting: 1, true, yes or on, in any case.
+func isTrue(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// AuditConfig says where the audit log goes. Sink is "" when the audit log is
+// off, "stderr", or a file path the log is appended to.
+type AuditConfig struct {
+	Sink string
+	// Reads adds the tools that only read to the log; by default only the
+	// tools that change a device or the ACS are logged.
+	Reads bool
+}
+
+// LoadAuditConfig reads GENIEACS_AUDIT_LOG (default "stderr"; "off", "false",
+// "none" or "0" turn it off; anything else is a file path) and
+// GENIEACS_AUDIT_READS.
+func LoadAuditConfig() AuditConfig {
+	a := AuditConfig{Sink: "stderr", Reads: isTrue(Getenv("GENIEACS_AUDIT_READS"))}
+	switch v := strings.TrimSpace(Getenv("GENIEACS_AUDIT_LOG")); strings.ToLower(v) {
+	case "", "stderr":
+	case "off", "false", "none", "0":
+		a.Sink = ""
+	default:
+		a.Sink = v
+	}
+	return a
 }
 
 // placeholder matches a value that is nothing but an unexpanded variable reference, like "${ACS_PASS}".
