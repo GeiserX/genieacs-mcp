@@ -469,12 +469,12 @@ func TestManagePreset_put_returns_error_when_body_empty(t *testing.T) {
 }
 
 func TestManagePreset_delete_removes_preset(t *testing.T) {
-	acs, cleanup := newTestACS(t, func(w http.ResponseWriter, r *http.Request) {
+	acs, cleanup := newTestACS(t, existing(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "DELETE" {
 			t.Errorf("expected DELETE, got %s", r.Method)
 		}
 		w.WriteHeader(200)
-	})
+	}))
 	defer cleanup()
 
 	_, handler := NewManagePreset(acs)
@@ -619,12 +619,12 @@ func TestManageProvision_put_returns_error_when_script_empty(t *testing.T) {
 }
 
 func TestManageProvision_delete_removes_provision(t *testing.T) {
-	acs, cleanup := newTestACS(t, func(w http.ResponseWriter, r *http.Request) {
+	acs, cleanup := newTestACS(t, existing(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "DELETE" {
 			t.Errorf("expected DELETE, got %s", r.Method)
 		}
 		w.WriteHeader(200)
-	})
+	}))
 	defer cleanup()
 
 	_, handler := NewManageProvision(acs)
@@ -1094,7 +1094,7 @@ func TestDeleteTask_returns_error_when_ACS_fails(t *testing.T) {
 // ---------- NewRetryTask ----------
 
 func TestRetryTask_returns_success(t *testing.T) {
-	acs, cleanup := newTestACS(t, func(w http.ResponseWriter, r *http.Request) {
+	acs, cleanup := newTestACS(t, existing(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			t.Errorf("expected POST, got %s", r.Method)
 		}
@@ -1102,7 +1102,7 @@ func TestRetryTask_returns_success(t *testing.T) {
 			t.Errorf("expected /retry in path, got %s", r.URL.Path)
 		}
 		w.WriteHeader(200)
-	})
+	}))
 	defer cleanup()
 
 	_, handler := NewRetryTask(acs)
@@ -1271,18 +1271,21 @@ func TestNewRetryTask_returns_tool_with_correct_name(t *testing.T) {
 func TestAllTools_declare_title_and_accurate_hints(t *testing.T) {
 	type want struct{ readOnly, destructive, idempotent bool }
 	expected := map[string]want{
-		"search_devices":     {true, false, true},
-		"get_parameter":      {true, false, true},
-		"refresh_parameter":  {false, false, true},
-		"connection_request": {false, false, true},
-		"retry_task":         {false, false, true},
-		"set_parameter":      {false, true, true},
-		"reboot_device":      {false, true, false},
-		"download_firmware":  {false, true, false},
-		"tag_device":         {false, true, true},
-		"manage_preset":      {false, true, true},
-		"manage_provision":   {false, true, true},
-		"delete_task":        {false, true, true},
+		"search_devices":           {true, false, true},
+		"get_parameter":            {true, false, true},
+		"refresh_parameter":        {false, false, true},
+		"connection_request":       {false, false, true},
+		"retry_task":               {false, false, true},
+		"set_parameter":            {false, true, true},
+		"reboot_device":            {false, true, false},
+		"download_firmware":        {false, true, false},
+		"tag_device":               {false, true, true},
+		"manage_preset":            {false, true, true},
+		"manage_provision":         {false, true, true},
+		"delete_task":              {false, true, true},
+		"factory_reset":            {false, true, false},
+		"delete_fault":             {false, true, true},
+		"manage_virtual_parameter": {false, true, true},
 	}
 	acs := client.NewACS("http://127.0.0.1:7557", "", "")
 	seen := map[string]bool{}
@@ -1490,5 +1493,17 @@ func TestManagePreset_rejects_non_object_body(t *testing.T) {
 		if result := callTool(t, handler, map[string]any{"action": "put", "name": "p", "body": body}); !result.IsError {
 			t.Errorf("body %s was accepted", body)
 		}
+	}
+}
+
+// existing answers the client's existence lookup (a GET with a query) with
+// one document and passes every other request to h.
+func existing(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Query().Get("query") != "" {
+			w.Write([]byte(`[{"_id":"x"}]`))
+			return
+		}
+		h(w, r)
 	}
 }

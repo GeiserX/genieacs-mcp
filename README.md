@@ -13,7 +13,7 @@
   <a href="https://owndata.club/projects/genieacs/"><img src="https://owndata.club/assets/badge/member.svg" alt="Member of OwnDataClub"></a>
 </p>
 
-**genieacs-mcp** is an MCP server for [GenieACS](https://github.com/genieacs/genieacs), the open-source TR-069 ACS that manages routers, ONTs and other CPE devices. Add it to Claude Desktop, Cursor or any other MCP client and ask in plain words: which devices stopped informing last night, what firmware serial 000003 runs, reboot the ones tagged `pilot`. The assistant reads and acts through your GenieACS NBI with 7 resources and 12 tools; one Go binary, no database of its own.
+**genieacs-mcp** is an MCP server for [GenieACS](https://github.com/genieacs/genieacs), the open-source TR-069 ACS that manages routers, ONTs and other CPE devices. Add it to Claude Desktop, Cursor or any other MCP client and ask in plain words: which devices stopped informing last night, what firmware serial 000003 runs, reboot the ones tagged `pilot`. The assistant reads and acts through your GenieACS NBI with 9 resources and 15 tools; one Go binary, no database of its own.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/GeiserX/genieacs-mcp/main/docs/images/screenshots/search-devices.png" alt="MCP Inspector connected to genieacs-mcp: the search_devices tool run with the query _tags residential, and the result listing simulated Huawei BM632w devices with their ids, manufacturer, last inform and tags" width="100%">
@@ -22,12 +22,15 @@
 ## Features
 
 - Find devices the way you would ask a colleague: by tag, model, firmware, last inform, or any TR-069 parameter (`search_devices` takes a MongoDB-style filter).
-- Read a device's full parameter tree, its tasks and its faults, plus the presets, provisions and files on the ACS, as resources (`genieacs://device/{id}`, `genieacs://devices/list`, ...).
-- Reboot a device, push firmware to it, refresh or set a parameter, or wake it with a connection request, from a chat.
-- Tag devices, create or delete presets and provisions, and delete or retry tasks, so the assistant can fix what it finds.
+- Read a device's full parameter tree, its tasks and its faults, plus the presets, provisions, virtual parameters and files on the ACS, as resources (`genieacs://device/{id}`, `genieacs://devices/list`, ...).
+- Reboot or factory-reset a device, push firmware to it, refresh or set a parameter, or wake it with a connection request, from a chat.
+- Tag devices, manage presets, provisions and virtual parameters, delete or retry tasks, and clear faults, so the assistant can fix what it finds.
 - Every tool description says what it does, its limits and an example, so clients pick the right one without a prompt from you.
-- Read versus act: `search_devices`, `get_parameter` and the seven resources only read; the other ten tools queue a task on a device or change the ACS, and each tool's hints say which, so your client can ask before the ones that act.
-- Read-only mode: `GENIEACS_READ_ONLY=true` serves only the two reading tools and the resources; `GENIEACS_TOOLS=search_devices,reboot_device` serves only the tools you name.
+- Read versus act: `search_devices`, `get_parameter` and the nine resources only read; the other thirteen tools queue a task on a device or change the ACS, and each tool's hints say which, so your client can ask before the ones that act.
+- Read-only mode: `GENIEACS_READ_ONLY=true` serves only the two reading tools and the resources, and the NBI client then refuses every request that is not a `GET`; a test proves no tool can write in that mode. `GENIEACS_TOOLS=search_devices,reboot_device` serves only the tools you name.
+- Audit log: every call that acts, and every call the server refuses, writes one JSON line with the tool, the device, the outcome and the arguments, with Wi-Fi keys and passwords redacted. Send it to stderr or a file.
+- Clear errors: a wrong password, a missing device, a busy or unreachable ACS each get a message that says what to check, and a delete of something that does not exist fails instead of claiming success.
+- Private CAs and mutual TLS to the NBI (`ACS_CA_FILE`, `ACS_CLIENT_CERT`, `ACS_CLIENT_KEY`), and `/healthz` and `/readyz` probes on the HTTP transport.
 - Speaks MCP 2026-07-28 and every earlier version back to 2024-11-05, so new and old clients both connect, over stdio or stateless HTTP.
 - Safe on a laptop: the HTTP transport listens on loopback only unless you set an address and a bearer token, and checks `Host` and `Origin` against DNS rebinding.
 - One static Go binary for Linux, macOS and Windows on amd64 and arm64, also as an npm package (`npx genieacs-mcp`) and a Docker image.
@@ -38,6 +41,7 @@ You need a GenieACS whose NBI (port 7557) this machine can reach; without one, t
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/GeiserX/genieacs-container/main/docker-compose.yml
+echo "GENIEACS_UI_JWT_SECRET=$(openssl rand -hex 32)" > .env   # the compose file refuses to start without it
 docker compose --profile testing up -d      # GenieACS + MongoDB + one simulated CPE, NBI on localhost:7557
 ```
 
@@ -62,7 +66,7 @@ The same server in other clients:
 claude mcp add --transport stdio --env ACS_URL=http://localhost:7557 genieacs -- npx -y genieacs-mcp
 
 # Docker, over stdio (any client that starts a command)
-docker run -i --rm -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.4.3
+docker run -i --rm -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
 ```
 
 ```jsonc
@@ -86,7 +90,8 @@ The full documentation is at [geiserx.github.io/genieacs-mcp](https://geiserx.gi
 
 - [Getting started](https://geiserx.github.io/genieacs-mcp/getting-started/): npm, Docker Compose, local build, and what the first exchange looks like
 - [Configuration](https://geiserx.github.io/genieacs-mcp/configuration/): every environment variable, the HTTP transport's security model, client config for stdio and HTTP
-- [Usage](https://geiserx.github.io/genieacs-mcp/usage/): the 7 resources and 12 tools with their arguments, which ones act on devices, example prompts
+- [Usage](https://geiserx.github.io/genieacs-mcp/usage/): the 9 resources and 15 tools with their arguments, which ones act on devices, example prompts
+- [Configuration, audit log](https://geiserx.github.io/genieacs-mcp/configuration/#audit-log): what each audit line holds and what is redacted
 - [Development](https://geiserx.github.io/genieacs-mcp/development/): tests, trying the server with MCP Inspector, contributing
 - [Related projects](https://geiserx.github.io/genieacs-mcp/related/): the GenieACS family, other MCP servers, where this server is listed
 

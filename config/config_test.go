@@ -1,8 +1,19 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadACSConfig_Defaults(t *testing.T) {
@@ -203,4 +214,117 @@ func TestLoadToolPolicy(t *testing.T) {
 	if LoadToolPolicy().ReadOnly {
 		t.Error("an unexpanded placeholder turned read-only mode on")
 	}
+}
+
+func TestValidate(t *testing.T) {
+	for _, tc := range []struct {
+		cfg  ACSConfig
+		want string // "" means valid
+	}{
+		{ACSConfig{BaseURL: "http://localhost:7557"}, ""},
+		{ACSConfig{BaseURL: "https://acs.example.com/nbi"}, ""},
+		{ACSConfig{BaseURL: "HTTPS://acs.example.com"}, ""},
+		{ACSConfig{BaseURL: "localhost:7557"}, "must be an http:// or https:// URL"},
+		{ACSConfig{BaseURL: "ftp://acs.example.com"}, "must be an http:// or https:// URL"},
+		{ACSConfig{BaseURL: "http://"}, "must be an http:// or https:// URL"},
+		{ACSConfig{BaseURL: "http://a b:7557"}, "is not a URL"},
+		{ACSConfig{BaseURL: "https://acs", ClientCertFile: "c.pem"}, "must be set together"},
+		{ACSConfig{BaseURL: "https://acs", ClientKeyFile: "k.pem"}, "must be set together"},
+	} {
+		err := tc.cfg.Validate()
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%+v: unexpected error %v", tc.cfg, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%+v: err = %v, want it to contain %q", tc.cfg, err, tc.want)
+		}
+	}
+}
+
+func TestTLSConfig(t *testing.T) {
+	if cfg, err := (ACSConfig{}).TLSConfig(); cfg != nil || err != nil {
+		t.Errorf("nothing set: got %v, %v; want nil, nil", cfg, err)
+	}
+
+	dir := t.TempDir()
+	certPEM, keyPEM := selfSigned(t)
+	certFile := filepath.Join(dir, "cert.pem")
+	keyFile := filepath.Join(dir, "key.pem")
+	junk := filepath.Join(dir, "junk.pem")
+	os.WriteFile(certFile, certPEM, 0o600)
+	os.WriteFile(keyFile, keyPEM, 0o600)
+	os.WriteFile(junk, []byte("not a certificate"), 0o600)
+
+	cfg, err := ACSConfig{CAFile: certFile, ClientCertFile: certFile, ClientKeyFile: keyFile}.TLSConfig()
+	if err != nil || cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 || cfg.MinVersion != tls.VersionTLS12 {
+		t.Fatalf("full config: %+v, %v", cfg, err)
+	}
+	if _, err := (ACSConfig{CAFile: filepath.Join(dir, "missing.pem")}).TLSConfig(); err == nil || !strings.Contains(err.Error(), "ACS_CA_FILE") {
+		t.Errorf("missing CA file: err = %v", err)
+	}
+	if _, err := (ACSConfig{CAFile: junk}).TLSConfig(); err == nil || !strings.Contains(err.Error(), "no PEM certificate") {
+		t.Errorf("junk CA file: err = %v", err)
+	}
+	if _, err := (ACSConfig{ClientCertFile: certFile, ClientKeyFile: junk}).TLSConfig(); err == nil || !strings.Contains(err.Error(), "ACS_CLIENT_CERT") {
+		t.Errorf("bad key: err = %v", err)
+	}
+}
+
+func TestLoadACSConfig_TLSFiles(t *testing.T) {
+	t.Setenv("ACS_CA_FILE", " /etc/ca.pem ")
+	t.Setenv("ACS_CLIENT_CERT", "/etc/c.pem")
+	t.Setenv("ACS_CLIENT_KEY", "/etc/k.pem")
+	cfg := LoadACSConfig()
+	if cfg.CAFile != "/etc/ca.pem" || cfg.ClientCertFile != "/etc/c.pem" || cfg.ClientKeyFile != "/etc/k.pem" {
+		t.Errorf("got %+v", cfg)
+	}
+}
+
+func TestLoadAuditConfig(t *testing.T) {
+	for _, tc := range []struct {
+		log, reads string
+		want       AuditConfig
+	}{
+		{"", "", AuditConfig{Sink: "stderr"}},
+		{"stderr", "true", AuditConfig{Sink: "stderr", Reads: true}},
+		{"OFF", "", AuditConfig{}},
+		{"none", "", AuditConfig{}},
+		{"0", "", AuditConfig{}},
+		{"false", "yes", AuditConfig{Reads: true}},
+		{" /var/log/genieacs-mcp/audit.jsonl ", "no", AuditConfig{Sink: "/var/log/genieacs-mcp/audit.jsonl"}},
+	} {
+		t.Setenv("GENIEACS_AUDIT_LOG", tc.log)
+		t.Setenv("GENIEACS_AUDIT_READS", tc.reads)
+		if got := LoadAuditConfig(); got != tc.want {
+			t.Errorf("GENIEACS_AUDIT_LOG=%q GENIEACS_AUDIT_READS=%q: got %+v, want %+v", tc.log, tc.reads, got, tc.want)
+		}
+	}
+}
+
+// selfSigned returns a throwaway PEM certificate and its key.
+func selfSigned(t *testing.T) ([]byte, []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }

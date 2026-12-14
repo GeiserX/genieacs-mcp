@@ -38,6 +38,10 @@ jobs:
             *":v$v") ;;
             *) echo "::error file=server.json::.packages[1].identifier is $got, the tag says v$v"; exit 1 ;;
           esac
+      # The release notes are the tag's CHANGELOG.md entry; a tag without one
+      # stops here, before anything is published.
+      - name: CHANGELOG.md has this release
+        run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > /dev/null
 
   goreleaser:
     needs: check-version
@@ -78,6 +82,8 @@ jobs:
             fi
           done
           exit "$missing"
+      - name: Release notes from CHANGELOG.md
+        run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -88,7 +94,7 @@ jobs:
           distribution: goreleaser
           # Pinned: a new goreleaser release must not change the build unseen.
           version: v2.19.0
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}

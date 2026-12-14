@@ -30,13 +30,35 @@ docker compose --profile mcp up -d
 ```
 
 It runs the HTTP transport on port 8080 (`http://localhost:8080/mcp`) and talks to the `genieacs`
-service's NBI. The image on its own is `drumsergio/genieacs-mcp:v0.4.3`.
+service's NBI. The image on its own is `drumsergio/genieacs-mcp:v0.5.0`.
 
 As published, the `mcp` profile listens on loopback inside its container, so `http://localhost:8080/mcp` is
 reachable only once the compose file sets `MCP_LISTEN_ADDR: 0.0.0.0:8080` and an `MCP_AUTH_TOKEN`, and from
 then on every HTTP client sends that token as `Authorization: Bearer <token>` (see the `headers` block in
 [Configuration](configuration.md#client-configuration)) or gets a 401; until that lands in genieacs-container,
-use the npm path above, or run the binary on the host with `ACS_URL` pointing at port 7557.
+use the npm path above, the Docker image below, or run the binary on the host with `ACS_URL` pointing at
+port 7557.
+
+## Docker
+
+The image runs the stdio transport by default, so a client can start it as a command:
+
+```sh
+docker run -i --rm -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
+```
+
+To serve HTTP from the container instead, listen on all interfaces inside it and set a token:
+
+```sh
+docker run -d --name genieacs-mcp -p 127.0.0.1:8080:8080 \
+  -e TRANSPORT=http -e MCP_LISTEN_ADDR=0.0.0.0:8080 -e MCP_AUTH_TOKEN=change-me \
+  -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
+curl -s http://127.0.0.1:8080/readyz     # ok once GenieACS answers
+```
+
+Clients then use `http://127.0.0.1:8080/mcp` with `Authorization: Bearer change-me`. If you publish the
+container on another host port, such as `-p 127.0.0.1:9090:8080`, the server sees `Host: 127.0.0.1:9090`
+and answers 403 until you add `-e MCP_ALLOWED_HOSTS=127.0.0.1:9090`. The 403 names the value to add.
 
 ## Local build
 
@@ -66,12 +88,16 @@ which the server also accepts:
 ```
 
 When the ACS answers, `text` holds one entry per device, or `[]` when none is registered yet. When
-`ACS_URL` is wrong, `initialize` still succeeds and the read fails with the connection error, for example:
+`ACS_URL` points at the wrong host or port, `initialize` still succeeds and the read fails with the
+connection error, for example:
 
 ```text
 <- {"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"cannot reach the GenieACS NBI; check ACS_URL and that the NBI is running"}}
 ```
 
-The message names no host or address; the full error, with the URL, is in the server's log.
+The message names no host or address; the full error, with the URL, is in the server's log. An `ACS_URL`
+that is not a URL at all, such as `localhost:7557` without `http://`, stops the server at startup instead.
+A GenieACS that refuses the credentials answers `ACS error 401: GenieACS refused the credentials; check
+ACS_USER and ACS_PASS`.
 
 The server also logs a warning at startup when `ACS_USER` and `ACS_PASS` are not set.

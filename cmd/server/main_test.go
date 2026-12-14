@@ -151,7 +151,7 @@ func TestNewMCPServer(t *testing.T) {
 		t.Fatal("newMCPServer returned nil")
 	}
 	httpSrv := server.NewStreamableHTTPServer(s)
-	_, srv, err := newHTTPServer(httpSrv, httpEnv{addr: "127.0.0.1:8080"})
+	_, srv, err := newHTTPServer(httpSrv, httpEnv{addr: "127.0.0.1:8080"}, okReady)
 	if err != nil || srv == nil {
 		t.Fatalf("server build failed: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestRun_StdioTransport(t *testing.T) {
 	acs := client.NewACS("http://127.0.0.1:7557", "", "")
 	s := mustServer(t, acs)
 	done := make(chan error, 1)
-	go func() { done <- run(context.Background(), s, strings.NewReader(""), io.Discard) }()
+	go func() { done <- run(context.Background(), s, okReady, strings.NewReader(""), io.Discard) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -198,7 +198,7 @@ func TestRun_HTTPTransport_ShutsDownOnContextCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, s, nil, nil) }()
+	go func() { done <- run(ctx, s, okReady, nil, nil) }()
 
 	// Give the listener a moment to start, then cancel for graceful shutdown.
 	time.Sleep(200 * time.Millisecond)
@@ -225,7 +225,7 @@ func TestRun_HTTPTransport_AuthRequiredError(t *testing.T) {
 			t.Setenv("MCP_AUTH_TOKEN", "")
 			acs := client.NewACS("http://127.0.0.1:7557", "", "")
 			s := mustServer(t, acs)
-			err := run(context.Background(), s, nil, nil)
+			err := run(context.Background(), s, okReady, nil, nil)
 			if !errors.Is(err, errAuthTokenRequired) {
 				t.Fatalf("run(%q) err = %v, want errAuthTokenRequired", addr, err)
 			}
@@ -291,7 +291,7 @@ func TestNewHTTPServer(t *testing.T) {
 	})
 
 	t.Run("loopback without token is allowed and guards /mcp", func(t *testing.T) {
-		addr, srv, err := newHTTPServer(backend, httpEnv{addr: "127.0.0.1:8080"})
+		addr, srv, err := newHTTPServer(backend, httpEnv{addr: "127.0.0.1:8080"}, okReady)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -317,14 +317,14 @@ func TestNewHTTPServer(t *testing.T) {
 	})
 
 	t.Run("non-loopback without token errors", func(t *testing.T) {
-		_, _, err := newHTTPServer(backend, httpEnv{addr: "0.0.0.0:8080"})
+		_, _, err := newHTTPServer(backend, httpEnv{addr: "0.0.0.0:8080"}, okReady)
 		if !errors.Is(err, errAuthTokenRequired) {
 			t.Fatalf("err = %v, want errAuthTokenRequired", err)
 		}
 	})
 
 	t.Run("non-loopback with token is allowed", func(t *testing.T) {
-		_, srv, err := newHTTPServer(backend, httpEnv{addr: "0.0.0.0:8080", authToken: "tok", allowedHosts: "acs.example.com"})
+		_, srv, err := newHTTPServer(backend, httpEnv{addr: "0.0.0.0:8080", authToken: "tok", allowedHosts: "acs.example.com"}, okReady)
 		if err != nil || srv == nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -540,7 +540,7 @@ func TestBuildHTTPHandler_CapsRequestBody(t *testing.T) {
 }
 
 func TestNewHTTPServer_SetsTimeouts(t *testing.T) {
-	_, srv, err := newHTTPServer(http.NotFoundHandler(), httpEnv{addr: "127.0.0.1:8080"})
+	_, srv, err := newHTTPServer(http.NotFoundHandler(), httpEnv{addr: "127.0.0.1:8080"}, okReady)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,3 +589,6 @@ func TestNewMCPServer_UnknownToolIsAnError(t *testing.T) {
 		t.Error("newMCPServer accepted an unknown tool in the allowlist")
 	}
 }
+
+// okReady is a readiness check that always passes.
+func okReady(context.Context) error { return nil }
