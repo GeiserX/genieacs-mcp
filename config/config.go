@@ -52,7 +52,7 @@ func (c ACSConfig) Validate() error {
 	if err != nil {
 		return fmt.Errorf("ACS_URL %q is not a URL: %w", c.BaseURL, err)
 	}
-	if s := strings.ToLower(u.Scheme); (s != "http" && s != "https") || u.Host == "" {
+	if s := strings.ToLower(u.Scheme); (s != "http" && s != "https") || u.Hostname() == "" {
 		return fmt.Errorf("ACS_URL %q must be an http:// or https:// URL with a host, such as http://localhost:7557", c.BaseURL)
 	}
 	if (c.ClientCertFile == "") != (c.ClientKeyFile == "") {

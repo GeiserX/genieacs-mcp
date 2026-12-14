@@ -44,13 +44,20 @@ port 7557.
 The image runs the stdio transport by default, so a client can start it as a command:
 
 ```sh
+# Docker Desktop (macOS / Windows)
 docker run -i --rm -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
+
+# Linux Docker Engine (map host.docker.internal, or use --network host with ACS_URL=http://127.0.0.1:7557)
+docker run -i --rm --add-host=host.docker.internal:host-gateway -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
 ```
+
+Make sure GenieACS NBI listens on an address reachable from the Docker host gateway (or use `--network host` on Linux when NBI binds `127.0.0.1`).
 
 To serve HTTP from the container instead, listen on all interfaces inside it and set a token:
 
 ```sh
 docker run -d --name genieacs-mcp -p 127.0.0.1:8080:8080 \
+  --add-host=host.docker.internal:host-gateway \
   -e TRANSPORT=http -e MCP_LISTEN_ADDR=0.0.0.0:8080 -e MCP_AUTH_TOKEN=change-me \
   -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
 curl -s http://127.0.0.1:8080/readyz     # ok once GenieACS answers

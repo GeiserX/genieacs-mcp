@@ -65,8 +65,8 @@ The same server in other clients:
 # Claude Code
 claude mcp add --transport stdio --env ACS_URL=http://localhost:7557 genieacs -- npx -y genieacs-mcp
 
-# Docker, over stdio (any client that starts a command)
-docker run -i --rm -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
+# Docker, over stdio (any client that starts a command; --add-host ensures host.docker.internal works on Linux too)
+docker run -i --rm --add-host=host.docker.internal:host-gateway -e ACS_URL=http://host.docker.internal:7557 drumsergio/genieacs-mcp:v0.5.0
 ```
 
 ```jsonc
@@ -112,4 +112,6 @@ If you are running GenieACS, these tools and discounts pair well with genieacs-m
 
 ## License
 
-[GPL-3.0-or-later](https://github.com/GeiserX/genieacs-mcp/blob/main/LICENSE)
+Open-source use is licensed under [GPL-3.0-or-later](https://github.com/GeiserX/genieacs-mcp/blob/main/LICENSE).
+
+**Commercial Licensing:** Want to embed or bundle this project inside a closed-source or proprietary product without GPL-3.0 copyleft obligations? Commercial licenses are available — contact [acsdesk@protonmail.com](mailto:acsdesk@protonmail.com).

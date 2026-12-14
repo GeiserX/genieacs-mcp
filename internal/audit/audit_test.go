@@ -256,4 +256,125 @@ func TestHooksLogRefusedCalls(t *testing.T) {
 	if nilLogger.Hooks(nil) != nil {
 		t.Error("a nil Logger returned hooks")
 	}
+	if nilLogger.WriteErrors() != 0 {
+		t.Error("nil logger WriteErrors != 0")
+	}
+}
+
+func TestAuditErrorRedactsSecretBearingCalls(t *testing.T) {
+	var buf bytes.Buffer
+	l := New(&buf, false)
+	h := l.Wrap(tool("manage_provision", false), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return mcp.NewToolResultError("ACS error 400: SyntaxError: Unexpected identifier 'SUPERSECRET'"), nil
+	})
+	res, err := h(context.Background(), call("manage_provision", map[string]any{
+		"name":   "wifi",
+		"script": "const password = unquoted SUPERSECRET;",
+	}))
+	if err != nil || res == nil || !res.IsError {
+		t.Fatalf("unexpected handler result: res=%v err=%v", res, err)
+	}
+	// Detailed error is preserved for the MCP caller.
+	if got := resultText(res); !strings.Contains(got, "SUPERSECRET") {
+		t.Errorf("tool response lost detailed error: %q", got)
+	}
+	// Audit log must not contain the leaked script content.
+	if strings.Contains(buf.String(), "SUPERSECRET") {
+		t.Fatalf("audit line leaked script error text: %s", buf.String())
+	}
+	evs := events(t, &buf)
+	if len(evs) != 1 || evs[0].Outcome != "error" || !strings.HasPrefix(evs[0].Error, "ACS error 400") {
+		t.Errorf("audit event = %+v", evs)
+	}
+
+	// Refused schema failure on a secret-bearing call is also redacted.
+	buf.Reset()
+	hooks := l.Hooks(map[string]string{"manage_provision": "write"})
+	badReq := call("manage_provision", map[string]any{"script": "const k = 'TOPSECRET';"})
+	for _, hook := range hooks.OnAfterCallTool {
+		hook(context.Background(), 1, &badReq, mcp.NewToolResultError("input schema validation failed: 'TOPSECRET'"))
+	}
+	if strings.Contains(buf.String(), "TOPSECRET") {
+		t.Fatalf("refused audit line leaked secret: %s", buf.String())
+	}
+}
+
+func TestRedactQueryFiltersSecrets(t *testing.T) {
+	cases := []struct {
+		name  string
+		query any
+		leak  string
+		keep  string
+	}{
+		{
+			name:  "direct sensitive field",
+			query: `{"Device.WiFi.AccessPoint.1.Security.KeyPassphrase._value":"myWifiPass99","_tags":"pilot"}`,
+			leak:  "myWifiPass99",
+			keep:  "pilot",
+		},
+		{
+			name:  "nested operator under sensitive field",
+			query: `{"$and":[{"Device.WiFi.AccessPoint.1.Security.KeyPassphrase._value":{"$regex":"nestedSecret"}},{"_tags":"lab"}]}`,
+			leak:  "nestedSecret",
+			keep:  "lab",
+		},
+		{
+			name:  "map query",
+			query: map[string]any{"Device.X.Password._value": map[string]any{"$in": []any{"pw1", "pw2"}}},
+			leak:  "pw1",
+			keep:  "[REDACTED]",
+		},
+		{
+			name:  "unparseable query digested",
+			query: "not json secretPass123",
+			leak:  "secretPass123",
+			keep:  "sha256",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Redact(map[string]any{"query": tc.query})
+			b, _ := json.Marshal(got)
+			s := string(b)
+			if strings.Contains(s, tc.leak) {
+				t.Errorf("redacted query leaked %q: %s", tc.leak, s)
+			}
+			if !strings.Contains(s, tc.keep) {
+				t.Errorf("redacted query lost %q: %s", tc.keep, s)
+			}
+		})
+	}
+}
+
+type failWriter struct{ err error }
+
+func (f failWriter) Write([]byte) (int, error) { return 0, f.err }
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestWriteFailuresAreReportedWithoutBreakingTool(t *testing.T) {
+	var reported []error
+	l := New(failWriter{err: errors.New("disk full")}, false)
+	l.onWriteErr = func(err error) { reported = append(reported, err) }
+
+	h := l.Wrap(tool("reboot_device", false), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return mcp.NewToolResultText("rebooted"), nil
+	})
+	res, err := h(context.Background(), call("reboot_device", map[string]any{"device_id": "dev-1"}))
+	if err != nil || res == nil || res.IsError {
+		t.Fatalf("audit write failure broke completed action: res=%v err=%v", res, err)
+	}
+	if l.WriteErrors() != 1 || len(reported) != 1 || !strings.Contains(reported[0].Error(), "disk full") {
+		t.Errorf("write error not reported: count=%d reported=%v", l.WriteErrors(), reported)
+	}
+
+	l2 := New(shortWriter{}, false)
+	var shortErr error
+	l2.onWriteErr = func(err error) { shortErr = err }
+	l2.write(Event{Tool: "x"})
+	if l2.WriteErrors() != 1 || shortErr == nil {
+		t.Errorf("short write not reported: count=%d err=%v", l2.WriteErrors(), shortErr)
+	}
 }

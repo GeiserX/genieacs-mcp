@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -39,16 +41,34 @@ type Event struct {
 
 // Logger writes audit events as JSON lines. It is safe for concurrent use.
 type Logger struct {
-	mu    sync.Mutex
-	w     io.Writer
-	reads bool
-	now   func() time.Time
+	mu         sync.Mutex
+	w          io.Writer
+	reads      bool
+	now        func() time.Time
+	onWriteErr func(error)
+	writeErrs  atomic.Int64
 }
 
 // New returns a Logger writing to w. With reads false, tools that only read
 // are not logged.
 func New(w io.Writer, reads bool) *Logger {
-	return &Logger{w: w, reads: reads, now: time.Now}
+	return &Logger{
+		w:     w,
+		reads: reads,
+		now:   time.Now,
+		onWriteErr: func(err error) {
+			log.Printf("genieacs-mcp: audit log write failed: %v", err)
+		},
+	}
+}
+
+// WriteErrors returns the number of audit log write failures observed since
+// the logger was created.
+func (l *Logger) WriteErrors() int64 {
+	if l == nil {
+		return 0
+	}
+	return l.writeErrs.Load()
 }
 
 // remoteKey carries the HTTP client address through the request context.
@@ -93,9 +113,9 @@ func (l *Logger) Wrap(tool mcp.Tool, h server.ToolHandlerFunc) server.ToolHandle
 		ev.TaskID, _ = args["task_id"].(string)
 		switch {
 		case err != nil:
-			ev.Outcome, ev.Error = "error", err.Error()
+			ev.Outcome, ev.Error = "error", safeAuditError(args, err.Error())
 		case res != nil && res.IsError:
-			ev.Outcome, ev.Error = "error", resultText(res)
+			ev.Outcome, ev.Error = "error", safeAuditError(args, resultText(res))
 		case res != nil:
 			ev.Status, ev.TaskID = taskFields(res.StructuredContent, ev.TaskID)
 		}
@@ -150,7 +170,7 @@ func (l *Logger) refused(ctx context.Context, req *mcp.CallToolRequest, access m
 		Access:    acc,
 		Args:      Redact(args),
 		Outcome:   "refused",
-		Error:     reason,
+		Error:     safeAuditError(args, reason),
 		Transport: "stdio",
 	}
 	if remote, ok := ctx.Value(remoteKey{}).(string); ok {
@@ -166,9 +186,19 @@ func (l *Logger) write(ev Event) {
 	if err != nil {
 		b = []byte(fmt.Sprintf(`{"event":"tool_call","tool":%q,"error":"audit event not encodable"}`, ev.Tool))
 	}
+	line := append(b, '\n')
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	_, _ = l.w.Write(append(b, '\n'))
+	n, werr := l.w.Write(line)
+	l.mu.Unlock()
+	if werr == nil && n != len(line) {
+		werr = io.ErrShortWrite
+	}
+	if werr != nil {
+		l.writeErrs.Add(1)
+		if l.onWriteErr != nil {
+			l.onWriteErr(werr)
+		}
+	}
 }
 
 // resultText joins the text content of a tool result, cut to 512 bytes.
@@ -230,6 +260,8 @@ func Redact(args map[string]any) map[string]any {
 			out[k] = digest(v)
 		case k == "parameter_values":
 			out[k] = redactTuples(v)
+		case k == "query":
+			out[k] = redactQuery(v)
 		case sensitive.MatchString(k):
 			out[k] = "[REDACTED]"
 		default:
@@ -277,4 +309,111 @@ func redactTuples(v any) any {
 		}
 	}
 	return tuples
+}
+
+// acsStatusPrefix matches the leading "ACS error NNN" diagnostic prefix so
+// audit logs keep the HTTP status code without echoing script contents or
+// query values returned by GenieACS.
+var acsStatusPrefix = regexp.MustCompile(`^ACS error \d+`)
+
+// hasSecretBearingArgs reports whether args contain a script, preset body,
+// parameter tuple list, search query, or sensitive key whose values might be
+// echoed back inside GenieACS or schema validation error text.
+func hasSecretBearingArgs(args map[string]any) bool {
+	for k := range args {
+		if scriptArgs[k] || k == "parameter_values" || k == "query" || sensitive.MatchString(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// safeAuditError strips potentially sensitive server diagnostics (such as
+// GenieACS script syntax errors echoing secret literals) when the tool call
+// carried secret-bearing arguments. Full errors still go to the MCP caller.
+func safeAuditError(args map[string]any, msg string) string {
+	if !hasSecretBearingArgs(args) {
+		return msg
+	}
+	if prefix := acsStatusPrefix.FindString(msg); prefix != "" {
+		return prefix + " (details redacted for secret-bearing arguments)"
+	}
+	if strings.HasPrefix(msg, "input schema validation failed") {
+		return "input schema validation failed (details redacted for secret-bearing arguments)"
+	}
+	return "error (details redacted for secret-bearing arguments)"
+}
+
+// redactQuery parses a MongoDB/GenieACS JSON search filter and redacts any
+// predicate value whose field path matches sensitive, including nested
+// operators (such as {"$regex": "..."}). Unparseable input is logged only as
+// a digest.
+func redactQuery(v any) any {
+	var parsed any
+	asString := false
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case string:
+		asString = true
+		if json.Unmarshal([]byte(x), &parsed) != nil {
+			return digest(x)
+		}
+	default:
+		b, err := json.Marshal(x)
+		if err != nil || json.Unmarshal(b, &parsed) != nil {
+			return digest(x)
+		}
+	}
+	redacted, changed := redactQueryNode(parsed, false)
+	if !changed {
+		return v
+	}
+	if asString {
+		b, err := json.Marshal(redacted)
+		if err != nil {
+			return digest(v)
+		}
+		return string(b)
+	}
+	return redacted
+}
+
+func redactQueryNode(node any, hide bool) (any, bool) {
+	switch x := node.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		changed := false
+		for k, val := range x {
+			childHide := hide || (!strings.HasPrefix(k, "$") && sensitive.MatchString(k))
+			if childHide {
+				nv, _ := redactQueryNode(val, true)
+				out[k] = nv
+				changed = true
+				continue
+			}
+			nv, c := redactQueryNode(val, false)
+			out[k] = nv
+			if c {
+				changed = true
+			}
+		}
+		return out, changed
+	case []any:
+		out := make([]any, len(x))
+		changed := false
+		for i, item := range x {
+			nv, c := redactQueryNode(item, hide)
+			out[i] = nv
+			if c {
+				changed = true
+			}
+		}
+		return out, changed
+	default:
+		if hide {
+			return "[REDACTED]", true
+		}
+		return node, false
+	}
 }

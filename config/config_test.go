@@ -227,6 +227,7 @@ func TestValidate(t *testing.T) {
 		{ACSConfig{BaseURL: "localhost:7557"}, "must be an http:// or https:// URL"},
 		{ACSConfig{BaseURL: "ftp://acs.example.com"}, "must be an http:// or https:// URL"},
 		{ACSConfig{BaseURL: "http://"}, "must be an http:// or https:// URL"},
+		{ACSConfig{BaseURL: "http://:7557"}, "must be an http:// or https:// URL"},
 		{ACSConfig{BaseURL: "http://a b:7557"}, "is not a URL"},
 		{ACSConfig{BaseURL: "https://acs", ClientCertFile: "c.pem"}, "must be set together"},
 		{ACSConfig{BaseURL: "https://acs", ClientKeyFile: "k.pem"}, "must be set together"},

@@ -592,3 +592,33 @@ func TestNewMCPServer_UnknownToolIsAnError(t *testing.T) {
 
 // okReady is a readiness check that always passes.
 func okReady(context.Context) error { return nil }
+
+func TestReadyHandler_CallerCancelDoesNotPoisonCache(t *testing.T) {
+	calls := 0
+	h := readyHandler(func(ctx context.Context) error {
+		calls++
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return nil
+	})
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	req1 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/readyz", nil).WithContext(canceledCtx)
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("first probe with cancelled caller ctx got %d, want 200", rec1.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/readyz", nil)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("cached probe got %d, want 200", rec2.Code)
+	}
+	if calls != 1 {
+		t.Errorf("ready called %d times, want 1 (cached)", calls)
+	}
+}
