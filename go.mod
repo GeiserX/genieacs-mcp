@@ -10,7 +10,7 @@ toolchain go1.27.5
 
 require (
 	github.com/joho/godotenv v1.5.1
-	github.com/mark3labs/mcp-go v1.9.0
+	github.com/mark3labs/mcp-go v1.10.0
 )
 
 require (
