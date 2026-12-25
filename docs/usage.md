@@ -1,3 +1,8 @@
+---
+title: "MCP resources, TR-069 tools, and example prompts"
+description: "Browse read-only GenieACS resources and tools for searching devices, reading or setting parameters, rebooting CPEs, and managing presets or faults."
+---
+
 # Usage
 
 Once the server is in your client (see [Configuration](configuration.md#client-configuration)), you talk

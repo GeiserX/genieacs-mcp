@@ -1,3 +1,8 @@
+---
+title: "Hardware, VPS hosting, and discounts for GenieACS"
+description: "Mini PCs and Linux VPS hosting options for running GenieACS and genieacs-mcp at home or in the cloud, plus ways to sponsor ongoing development."
+---
+
 # Useful tools & discounts
 
 Tools and discounts that pair well with genieacs-mcp.

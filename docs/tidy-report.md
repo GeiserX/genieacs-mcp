@@ -1,3 +1,8 @@
+---
+title: "Repository tidy report, audit findings, and test guards"
+description: "Audit log of the 0.5.0 sweep covering code layout, correctness and security fixes, regression guards, CI checks, and open maintainer decisions."
+---
+
 # Tidy report, 0.5.0
 
 This report records the sweep that led to 0.5.0. It lists what was checked and what changed. It also

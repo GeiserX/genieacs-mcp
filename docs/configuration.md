@@ -1,3 +1,8 @@
+---
+title: "Environment variables, HTTP security, and MCP client setup"
+description: "Configure ACS_URL, read-only mode, tool allowlists, mTLS, JSON audit logs, /healthz and /readyz probes, bearer auth, and MCP client blocks."
+---
+
 # Configuration
 
 | Variable | Default | Description |

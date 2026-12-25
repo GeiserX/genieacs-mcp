@@ -1,3 +1,8 @@
+---
+title: "GenieACS ecosystem tools, MCP registries, and servers"
+description: "Explore MCP registry listings for genieacs-mcp, companion GenieACS Docker, Ansible, and Home Assistant projects, and other GeiserX MCP servers."
+---
+
 # Related projects
 
 ## Listings

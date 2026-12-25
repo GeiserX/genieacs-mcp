@@ -1,4 +1,6 @@
 ---
+title: "GenieACS MCP server for TR-069 and CWMP device management"
+description: "Connect Claude Desktop, Cursor, or any MCP client to GenieACS over stdio or HTTP to search devices, read parameters, and run TR-069 tasks."
 hide:
   - navigation
 ---
