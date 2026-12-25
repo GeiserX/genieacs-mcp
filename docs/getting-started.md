@@ -1,3 +1,8 @@
+---
+title: "Install and run genieacs-mcp with npm, Docker, or Go"
+description: "Run the GenieACS MCP server via npx, Docker Compose, Docker, or go run, connect to your NBI on port 7557, and test your first JSON-RPC call."
+---
+
 # Getting started
 
 You need a GenieACS instance whose NBI (port 7557 by default) the server can reach. Pick one way to run

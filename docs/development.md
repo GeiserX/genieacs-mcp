@@ -1,3 +1,8 @@
+---
+title: "Run Go tests, linters, license checks, and MCP Inspector"
+description: "Run gofmt, go vet, race-enabled Go tests with a 90% coverage floor, golangci-lint, go-licenses, govulncheck, and MCP Inspector against a local ACS."
+---
+
 # Development
 
 <p>

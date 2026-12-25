@@ -1,3 +1,8 @@
+---
+title: "User journeys tested across npm, binary, and Docker"
+description: "Walkthrough results of genieacs-mcp across npm, Go binary, and Docker over stdio and HTTP, covering read-only mode, audit logs, and readiness probes."
+---
+
 # User journeys
 
 This page records how genieacs-mcp behaves for the people who use it, walked on its real surfaces. Each
