@@ -10,7 +10,7 @@
 # the exact Go release go.mod names, so go1.27.5 (eMudhra-rejecting, and fixed
 # for GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052)
 # is the one that builds the image.
-FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS builder
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 LABEL maintainer="acsdesk@protonmail.com"
 
 WORKDIR /src
