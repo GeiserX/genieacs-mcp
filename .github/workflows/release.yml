@@ -140,7 +140,7 @@ jobs:
           for a in darwin_amd64.tar.gz darwin_arm64.tar.gz linux_amd64.tar.gz linux_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
             grep -qE "^[0-9a-f]{64}  genieacs-mcp_${v}_${a}$" checksums.txt || { echo "::error::checksums.txt has no genieacs-mcp_${v}_${a}"; exit 1; }
           done
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Trusted publishing needs npm 11.5.1+ and Node 22.14+; Node 24 ships both, so no ad-hoc npm install.
           node-version: '24'
